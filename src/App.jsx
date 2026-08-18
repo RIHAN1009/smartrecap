@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { initialMaterials, questions } from './data.js';
+import { initialMaterials } from './data.js';
+import { getQuiz } from './quizService.js';
+import { TIME_LIMIT_SECONDS, correctIndices, isAnswerCorrect, pointsForAnswer, streakMultiplier } from './quizLogic.js';
 
 const Icon = ({ children, className = '' }) => <span className={`material-symbols-rounded ${className}`}>{children}</span>;
 const fileIcon = (type) => type === 'pptx' ? 'slideshow' : type === 'docx' ? 'article' : 'picture_as_pdf';
@@ -82,25 +84,35 @@ function RecapScreen({ fileName, mode, onQuiz, notify }) {
     <article className="card content-card"><h2><span className="title-icon"><Icon>account_tree</Icon></span>Topic breakdown</h2><div className="topic"><h3>1. Why normalise?</h3><p>Repeated values waste space and allow contradictory updates. Splitting data into related tables gives each fact one reliable home. The goal is integrity—not simply creating more tables. <Citation onClick={notify}>Slides 4–7</Citation></p></div><div className="topic"><h3>2. From 1NF to 3NF</h3><p><strong>1NF</strong> removes repeating groups, <strong>2NF</strong> removes partial dependencies, and <strong>3NF</strong> removes transitive dependencies. <Citation onClick={notify}>Slides 9–15</Citation></p></div><div className="topic"><h3>3. Bringing tables back together</h3><p>JOIN conditions usually match a foreign key to a primary key. Choose the join type based on whether unmatched records should be excluded or retained. <Citation onClick={notify}>Slides 24–30</Citation></p></div></article>
   </div><aside className="recap-side"><div className="card side-card"><h3>Your recap at a glance</h3><div className="completion-ring"><strong>8 min</strong></div><div className="side-list"><div><span>Key takeaways</span><strong>4</strong></div><div><span>Core definitions</span><strong>4</strong></div><div><span>Quiz questions</span><strong>8</strong></div></div><button className="primary quiz-cta" onClick={onQuiz}><Icon>play_arrow</Icon>Start quick quiz</button></div><div className="card side-card"><div className="accuracy"><Icon>verified</Icon><div><strong>Accuracy checked</strong><br />Claims are linked to your source. One quiz item is marked for review.</div></div></div></aside></div></section>;
 }
-function QuizScreen({ index, selected, checked, onSelect, onAdvance, onClose }) {
-  const item = questions[index];
-  return <section className="screen quiz-screen"><div className="quiz-wrap"><div className="quiz-top"><span className="quiz-count">Question {index + 1} of {questions.length}</span><div className="quiz-track"><span style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div><button className="icon-btn" onClick={onClose} aria-label="Close quiz"><Icon>close</Icon></button></div>
-    <div className="card quiz-card"><div className="quiz-tag"><span className="topic-chip">{item.topic}</span>{!item.verified && <span className="unverified"><Icon>shield_question</Icon>Unverified · not scored</span>}</div><h1>{item.prompt}</h1><div className="answers">{item.options.map((option, optionIndex) => {
-      const state = checked ? optionIndex === item.answer ? 'correct' : optionIndex === selected ? 'wrong' : '' : optionIndex === selected ? 'selected' : '';
-      return <button key={option} className={`answer ${state}`} disabled={checked} onClick={() => onSelect(optionIndex)}><span className="letter">{String.fromCharCode(65 + optionIndex)}</span><span>{option}</span>{checked && optionIndex === item.answer && <Icon>check_circle</Icon>}{checked && optionIndex === selected && optionIndex !== item.answer && <Icon>cancel</Icon>}</button>;
+function QuizScreen({ item, index, total, selected, checked, timeLeft, streak, totalPoints, onToggle, onAdvance, onClose }) {
+  const isMulti = item.type === 'multi';
+  const correctSet = correctIndices(item);
+  const gotItRight = checked && isAnswerCorrect(item, selected);
+  return <section className="screen quiz-screen"><div className="quiz-wrap"><div className="quiz-top"><span className="quiz-count">Question {index + 1} of {total}</span><div className="quiz-track"><span style={{ width: `${((index + 1) / total) * 100}%` }} /></div><button className="icon-btn" onClick={onClose} aria-label="Close quiz"><Icon>close</Icon></button></div>
+    <div className="quiz-meta-row">
+      <span className="timer-chip"><Icon>timer</Icon>{timeLeft}s</span>
+      <div className="timer-track"><span style={{ width: `${(Math.max(timeLeft, 0) / TIME_LIMIT_SECONDS) * 100}%` }} /></div>
+      <span className="streak-chip"><Icon>local_fire_department</Icon>{streak}x streak</span>
+      <span className="points-chip"><Icon>military_tech</Icon>{totalPoints} pts</span>
+    </div>
+    <div className="card quiz-card"><div className="quiz-tag"><span className="topic-chip">{item.topic}</span>{isMulti && <span className="multi-chip"><Icon>checklist</Icon>Select all that apply</span>}{!item.verified && <span className="unverified"><Icon>shield_question</Icon>Unverified · not scored</span>}</div><h1>{item.prompt}</h1><div className="answers">{item.options.map((option, optionIndex) => {
+      const isSelected = selected.includes(optionIndex);
+      const isCorrectOption = correctSet.includes(optionIndex);
+      const state = checked ? isCorrectOption ? 'correct' : isSelected ? 'wrong' : '' : isSelected ? 'selected' : '';
+      return <button key={option} className={`answer ${state}`} disabled={checked} onClick={() => onToggle(optionIndex)}><span className="letter">{String.fromCharCode(65 + optionIndex)}</span><span>{option}</span>{checked && isCorrectOption && <Icon>check_circle</Icon>}{checked && isSelected && !isCorrectOption && <Icon>cancel</Icon>}</button>;
     })}</div>
-    {checked && <div className={`feedback show ${selected === item.answer ? 'correct' : 'wrong'}`}><Icon>{selected === item.answer ? 'celebration' : 'lightbulb'}</Icon><div><h3>{selected === item.answer ? 'Exactly right.' : 'Not quite — you’re learning.'}</h3><p>{item.explanation}</p></div></div>}
-    <div className="quiz-actions"><span>Choose the best answer</span><button className="primary" disabled={selected == null} onClick={onAdvance}>{checked ? index === questions.length - 1 ? 'See my results' : 'Next question' : 'Check answer'}<Icon>arrow_forward</Icon></button></div></div>
+    {checked && <div className={`feedback show ${gotItRight ? 'correct' : 'wrong'}`}><Icon>{gotItRight ? 'celebration' : 'lightbulb'}</Icon><div><h3>{gotItRight ? 'Exactly right.' : 'Not quite — you’re learning.'}</h3><p>{item.explanation}</p></div></div>}
+    <div className="quiz-actions"><span>{isMulti ? 'Select every option that applies' : 'Choose the best answer'}</span><button className="primary" disabled={!checked && !selected.length} onClick={onAdvance}>{checked ? index === total - 1 ? 'See my results' : 'Next question' : 'Check answer'}<Icon>arrow_forward</Icon></button></div></div>
   </div></section>;
 }
 
-function ResultsScreen({ answers, go, retry }) {
+function ResultsScreen({ answers, totalPoints, bestStreak, go, retry }) {
   const verified = answers.filter((item) => item.verified);
   const correct = verified.filter((item) => item.correct).length;
   const score = verified.length ? Math.round((correct / verified.length) * 100) : 0;
   const weakTopics = [...new Set(verified.filter((item) => !item.correct).map((item) => item.topic))];
   const topicScores = [...new Set(verified.map((item) => item.topic))].map((topic) => { const rows = verified.filter((item) => item.topic === topic); return { topic, right: rows.filter((item) => item.correct).length, total: rows.length }; });
-  return <section className="screen results-screen"><div className="card results-hero"><div className="score-orbit" style={{ '--score': `${score}%` }}><div className="score-inner"><strong>{score}%</strong><span>verified score</span></div></div><div className="results-copy"><p className="eyebrow">Quiz complete</p><h1>{score >= 80 ? 'Strong finish — you’ve got this.' : score >= 60 ? 'Nice work — keep the momentum.' : 'Good start — now make it stick.'}</h1><p>You got {correct} of {verified.length} verified questions right. Here’s the shortest path to improve.</p><div className="results-actions"><button className="primary" onClick={() => go('recap')}><Icon>menu_book</Icon>Review recap</button><button className="secondary" onClick={retry}><Icon>refresh</Icon>Try again</button></div></div></div>
+  return <section className="screen results-screen"><div className="card results-hero"><div className="score-orbit" style={{ '--score': `${score}%` }}><div className="score-inner"><strong>{score}%</strong><span>verified score</span></div></div><div className="results-copy"><p className="eyebrow">Quiz complete</p><h1>{score >= 80 ? 'Strong finish — you’ve got this.' : score >= 60 ? 'Nice work — keep the momentum.' : 'Good start — now make it stick.'}</h1><p>You got {correct} of {verified.length} verified questions right. Here’s the shortest path to improve.</p><div className="game-stats"><span><Icon>military_tech</Icon>{totalPoints} pts</span><span><Icon>local_fire_department</Icon>Best streak {bestStreak}x</span></div><div className="results-actions"><button className="primary" onClick={() => go('recap')}><Icon>menu_book</Icon>Review recap</button><button className="secondary" onClick={retry}><Icon>refresh</Icon>Try again</button></div></div></div>
     <div className="results-grid"><article className="card result-card"><h2>Topics to revise</h2>{weakTopics.length ? weakTopics.map((topic, index) => <div className="revise-item" key={topic}><span className="revise-icon"><Icon>{topic === 'SQL Joins' ? 'join_inner' : topic === 'Keys' ? 'key' : 'account_tree'}</Icon></span><div><h3>{topic}</h3><p>Revisit this concept in the linked recap section</p></div><span className="priority">{index ? 'Review' : 'Focus first'}</span></div>) : <div className="accuracy"><Icon>workspace_premium</Icon><div><strong>No weak spots found</strong><br />You answered every verified question correctly.</div></div>}</article>
     <aside className="card result-card"><h2>Your breakdown</h2><div className="verify-note"><Icon>shield_question</Icon><div><strong>Fair scoring, always</strong><p>Question 6 was flagged as unverified and excluded from your score.</p></div></div><div className="breakdown">{topicScores.map(({ topic, right, total }) => <div className="break-row" key={topic}><span>{topic}</span><strong>{right}/{total}</strong><div className="tiny-bar"><span style={{ width: `${(right / total) * 100}%` }} /></div></div>)}</div></aside></div>
   </section>;
@@ -130,10 +142,15 @@ export default function App() {
   const [progress, setProgress] = useState(8);
   const [stage, setStage] = useState(0);
   const [toast, setToast] = useState('');
+  const [quizQuestions, setQuizQuestions] = useState([]);
   const [quizIndex, setQuizIndex] = useState(0);
-  const [selectedAnswer, setSelectedAnswer] = useState(null);
+  const [selected, setSelected] = useState([]);
   const [checked, setChecked] = useState(false);
   const [answers, setAnswers] = useState([]);
+  const [timeLeft, setTimeLeft] = useState(TIME_LIMIT_SECONDS);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [totalPoints, setTotalPoints] = useState(0);
   const toastTimer = useRef(null);
   const go = (next) => { setScreen(next); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const notify = (message) => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 2400); };
@@ -147,21 +164,54 @@ export default function App() {
     }, 500); }, 650 + index * 700));
     return () => timers.forEach(clearTimeout);
   }, [screen]);
-  const startQuiz = () => { setQuizIndex(0); setSelectedAnswer(null); setChecked(false); setAnswers([]); go('quiz'); };
-  const advanceQuiz = () => {
-    const question = questions[quizIndex];
-    if (!checked) { setAnswers((items) => [...items, { topic: question.topic, correct: selectedAnswer === question.answer, verified: question.verified }]); setChecked(true); return; }
-    if (quizIndex < questions.length - 1) { setQuizIndex((value) => value + 1); setSelectedAnswer(null); setChecked(false); return; }
-    const verified = answers.filter((item) => item.verified); const score = Math.round((verified.filter((item) => item.correct).length / verified.length) * 100);
+  const startQuiz = async () => {
+    const { questions: quiz, source } = await getQuiz(currentFile);
+    if (source === 'fallback') notify('AI quiz generation is unavailable right now — using the built-in practice quiz.');
+    setQuizQuestions(quiz); setQuizIndex(0); setSelected([]); setChecked(false); setAnswers([]);
+    setTimeLeft(TIME_LIMIT_SECONDS); setStreak(0); setBestStreak(0); setTotalPoints(0);
+    go('quiz');
+  };
+  const toggleAnswer = (optionIndex) => {
+    if (checked) return;
+    const question = quizQuestions[quizIndex];
+    if (question.type === 'multi') setSelected((prev) => prev.includes(optionIndex) ? prev.filter((value) => value !== optionIndex) : [...prev, optionIndex]);
+    else setSelected([optionIndex]);
+  };
+  const checkAnswer = () => {
+    if (checked) return;
+    const question = quizQuestions[quizIndex];
+    const correct = isAnswerCorrect(question, selected);
+    const scorable = question.verified !== false;
+    setAnswers((items) => [...items, { topic: question.topic, correct, verified: scorable }]);
+    if (scorable && correct) {
+      const earned = Math.round(pointsForAnswer(true, timeLeft) * streakMultiplier(streak));
+      setTotalPoints((points) => points + earned);
+      setStreak((value) => { const next = value + 1; setBestStreak((best) => Math.max(best, next)); return next; });
+    } else if (scorable) {
+      setStreak(0);
+    }
+    setChecked(true);
+  };
+  const nextQuestion = () => {
+    if (quizIndex < quizQuestions.length - 1) { setQuizIndex((value) => value + 1); setSelected([]); setChecked(false); setTimeLeft(TIME_LIMIT_SECONDS); return; }
+    const verified = answers.filter((item) => item.verified);
+    const score = verified.length ? Math.round((verified.filter((item) => item.correct).length / verified.length) * 100) : 0;
     setMaterials((items) => items.map((item) => item.name === currentFile ? { ...item, score } : item)); go('results');
   };
+  const advanceQuiz = () => (checked ? nextQuestion() : checkAnswer());
+  useEffect(() => {
+    if (screen !== 'quiz' || checked) return undefined;
+    if (timeLeft <= 0) { checkAnswer(); return undefined; }
+    const timer = setTimeout(() => setTimeLeft((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [screen, checked, timeLeft, quizIndex]);
   const current = useMemo(() => ({
     upload: <UploadScreen materials={materials} mode={mode} setMode={setMode} selectedFile={selectedFile} setSelectedFile={setSelectedFile} onCreate={createRecap} go={go} notify={notify} />,
     processing: <ProcessingScreen fileName={currentFile} progress={progress} stage={stage} />,
     recap: <RecapScreen fileName={currentFile} mode={mode} onQuiz={startQuiz} notify={notify} />,
-    quiz: <QuizScreen index={quizIndex} selected={selectedAnswer} checked={checked} onSelect={setSelectedAnswer} onAdvance={advanceQuiz} onClose={() => go('recap')} />,
-    results: <ResultsScreen answers={answers} go={go} retry={startQuiz} />,
+    quiz: quizQuestions.length ? <QuizScreen item={quizQuestions[quizIndex]} index={quizIndex} total={quizQuestions.length} selected={selected} checked={checked} timeLeft={timeLeft} streak={streak} totalPoints={totalPoints} onToggle={toggleAnswer} onAdvance={advanceQuiz} onClose={() => go('recap')} /> : null,
+    results: <ResultsScreen answers={answers} totalPoints={totalPoints} bestStreak={bestStreak} go={go} retry={startQuiz} />,
     dashboard: <DashboardScreen materials={materials} go={go} startQuiz={startQuiz} />,
-  })[screen], [screen, materials, mode, selectedFile, currentFile, progress, stage, quizIndex, selectedAnswer, checked, answers]);
+  })[screen], [screen, materials, mode, selectedFile, currentFile, progress, stage, quizQuestions, quizIndex, selected, checked, timeLeft, streak, totalPoints, bestStreak, answers]);
   return <><Header screen={screen} go={go} /><main>{current}</main><MobileNav screen={screen} go={go} startQuiz={startQuiz} /><div className={`toast ${toast ? 'show' : ''}`} role="status">{toast}</div></>;
 }
