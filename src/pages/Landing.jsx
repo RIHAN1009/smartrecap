@@ -272,8 +272,17 @@ export default function Landing() {
                   </article>
                 ))}
                 autoplay
-                autoplayDelay={4200}
-                pauseOnHover
+                autoplayDelay={3400}
+                /* No pauseOnHover. It stopped the deck for as long as the
+                   pointer sat anywhere over it, and the deck occupies the right
+                   half of the section -- so reading the copy on the left parked
+                   the cursor on it and the carousel silently stopped, which
+                   reads as broken rather than paused. Measured: cycling with the
+                   pointer away, frozen with it resting on the cards.
+                   Nothing is lost by cycling on, because the same three steps
+                   are written out beside it; the deck is the illustration. The
+                   deliberate controls stay -- click sends a card to the back,
+                   and it can still be dragged. */
                 sendToBackOnClick
                 animationConfig={{ stiffness: 200, damping: 24 }}
               />

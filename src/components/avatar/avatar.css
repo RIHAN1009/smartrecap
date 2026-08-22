@@ -87,8 +87,23 @@
   .avatar-frame { aspect-ratio: 1 / 1; max-width: 420px; }
 }
 
-/* One grid cell holds the frame and its caption. */
-.avatar-figure { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+/* One grid cell holds the frame and its caption.
+
+   align-items matters below 900px. There the grid collapses to one column and
+   the frame is capped at 420px, so a stretched frame sat against the left edge
+   while the caption centred on the full-width column -- the model read as being
+   beside the name rather than above it. Centring both puts the name directly
+   under the model at every width. */
+.avatar-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Still fills its column on a desktop, where the column is the constraint. */
+.avatar-frame { width: 100%; }
 
 /* The name captions the model rather than heading the section: it says whose
    likeness this is, which is a different claim from who built the product.
